@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Semakan Bantuan Johor | Prototaip BPKR</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#edf2f8;color:#172a45;font:16px system-ui,sans-serif}
+    header{background:#102746;color:white;border-bottom:4px solid #bb3148;padding:25px max(20px,6vw)}
+    header p{margin:0;color:#d8e6f8}
+    h1{margin:6px 0 0}
+    main{max-width:1080px;margin:24px auto;padding:0 16px}
+    section{background:white;border:1px solid #d7e1ed;border-radius:14px;padding:18px;margin-bottom:14px}
+    h2{margin-top:0}
+    form,.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+    label{display:grid;gap:5px}
+    input,select,textarea,button{font:inherit;padding:8px;border-radius:7px;border:1px solid #aebed0}
+    button{background:#17487f;color:white;cursor:pointer}
+    button:disabled{opacity:.55}
+    textarea{width:100%}
+    #cards{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+    #cards div{background:#eaf1fb;border-radius:9px;padding:10px 16px;min-width:125px}
+    strong{display:block;font-size:1.5rem}
+    table{border-collapse:collapse;width:100%}
+    td,th{text-align:left;padding:9px;border-bottom:1px solid #dce4ee}
+    .scroll{overflow:auto}
+    dialog{max-width:520px;width:calc(100% - 30px);border:1px solid #aebed0;border-radius:14px}
+    dialog form{display:grid}
+    dialog::backdrop{background:#10274688}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <header>
+    <p>Bahagian Pemantauan Projek dan Kesejahteraan Rakyat</p>
+    <h1>Semakan Bantuan Johor</h1>
+  </header>
+
+  <main>
+    <section>
+      <strong>Prototaip · Data rekaan</strong>
+      <p id="status" role="status">Sambungan Firebase belum dikonfigurasi.</p>
+      <form id="login">
+        <label>E-mel<input type="email" name="email" autocomplete="username" required></label>
+        <label>Kata laluan<input type="password" name="password" autocomplete="current-password" required></label>
+        <button disabled>Log masuk</button>
+      </form>
+      <div id="session" class="bar" hidden>
+        <span id="identity"></span>
+        <button id="logout">Log keluar</button>
+      </div>
+    </section>
+
+    <section id="data" hidden>
+      <h2>Ringkasan rekod</h2>
+      <div class="bar">
+        <label>Sumber
+          <select id="filter">
+            <option value="">Semua sumber</option>
+            <option>ICU</option>
+            <option>MAIJ</option>
+            <option>JKM</option>
+          </select>
+        </label>
+      </div>
+      <div id="cards"></div>
+    </section>
+
+    <section id="list" hidden>
+      <h2>Senarai rekod</h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Nama rekaan</th>
+              <th>Daerah</th>
+              <th>Sumber / bantuan</th>
+              <th>Padanan ICU</th>
+              <th>Semakan</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="review">
+    <form id="review-form">
+      <h2 id="review-title"></h2>
+      <label>Status semakan
+        <select id="decision" required>
+          <option>Belum disemak</option>
+          <option>Disahkan</option>
+          <option>Perlu semakan lanjut</option>
+        </select>
+      </label>
+      <label>Catatan<textarea id="note" rows="3" maxlength="1000"></textarea></label>
+      <p id="feedback" role="status"></p>
+      <div class="bar">
+        <button type="submit">Simpan</button>
+        <button type="button" id="close">Tutup</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    // MASUKKAN KONFIGURASI FIREBASE ANDA DI SINI
+    window.firebaseConfig = {
+      apiKey: "",
+      authDomain: "",
+      databaseURL: "",
+      projectId: "",
+      appId: ""
+    };
+  </script>
+
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const cfg = window.firebaseConfig;
+    if (cfg?.apiKey && cfg.databaseURL && cfg.projectId) {
+      start().catch(() => message('Sambungan Firebase gagal. Semak konfigurasi dan sambungan internet.'));
+    }
+
+    function message(text) { $('status').textContent = text; }
+
+    async function start() {
+      const base = 'https://www.gstatic.com/firebasejs/12.0.0/';
+      const [{ initializeApp }, authSdk, db] = await Promise.all([
+        import(base + 'firebase-app.js'),
+        import(base + 'firebase-auth.js'),
+        import(base + 'firebase-database.js')
+      ]);
+      const app = initializeApp(cfg), auth = authSdk.getAuth(app), database = db.getDatabase(app);
+      await authSdk.setPersistence(auth, authSdk.browserSessionPersistence);
+      const ref = path => db.ref(database, path);
+      const sources = ['ICU', 'MAIJ', 'JKM'];
+      let stopProfile = () => {}, stopRows = () => {}, rows = [], active = null, revision = 0;
+
+      function render() {
+        const filter = $('filter').value;
+        const visible = rows.filter(row => !filter || filter === row.source);
+        $('cards').replaceChildren(...['Jumlah', ...sources].map(label => {
+          const box = document.createElement('div'), value = document.createElement('strong');
+          value.textContent = (label === 'Jumlah' ? rows.length : rows.filter(row => row.source === label).length).toLocaleString('ms-MY');
+          box.append(label, value);
+          return box;
+        }));
+        $('rows').replaceChildren(...visible.map(row => {
+          const tr = document.createElement('tr');
+          for (const cell of [row.name, row.district, row.program, row.match]) tr.insertCell().textContent = cell;
+          const button = document.createElement('button');
+          button.textContent = row.review?.decision || 'Belum disemak';
+          button.onclick = () => {
+            active = row;
+            $('review-title').textContent = row.name;
+            $('decision').value = row.review?.decision || 'Belum disemak';
+            $('note').value = row.review?.note || '';
+            $('feedback').textContent = '';
+            $('review').showModal();
+          };
+          tr.insertCell().append(button);
+          return tr;
+        }));
+      }
+
+      function clear() {
+        revision++;
+        stopRows(); stopRows = () => {};
+        rows = []; active = null; $('review').close();
+        $('data').hidden = true; $('list').hidden = true; render();
+      }
+
+      $('login').onsubmit = async event => {
+        event.preventDefault();
+        const form = event.currentTarget, button = form.querySelector('button');
+        button.disabled = true;
+        try {
+          await authSdk.signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+        } catch {
+          message('Log masuk gagal. Semak e-mel dan kata laluan akaun ujian.');
+        } finally {
+          form.password.value = '';
+          button.disabled = false;
+        }
+      };
+
+      $('logout').onclick = () => authSdk.signOut(auth).catch(() => message('Log keluar gagal. Cuba semula.'));
+      $('filter').onchange = render;
+      $('close').onclick = () => $('review').close();
+
+      $('review-form').onsubmit = async event => {
+        event.preventDefault();
+        if (!active || !auth.currentUser) return;
+        const original = active, button = event.currentTarget.querySelector('[type=submit]');
+        const currentRevision = revision;
+        const review = {
+          decision: $('decision').value,
+          note: $('note').value.trim(),
+          by: auth.currentUser.uid,
+          at: db.serverTimestamp()
+        };
+        button.disabled = true;
+        try {
+          const result = await db.runTransaction(ref(original.path + '/review'), current => (current?.at ?? null) === (original.review?.at ?? null) ? review : undefined);
+          if (currentRevision !== revision) return;
+          if (result.committed) $('review').close();
+          else $('feedback').textContent = 'Rekod sudah dikemas kini oleh pengguna lain. Tutup dan buka semula rekod.';
+        } catch {
+          if (currentRevision === revision) $('feedback').textContent = 'Simpanan gagal. Semak akses akaun atau sambungan.';
+        } finally {
+          button.disabled = false;
+        }
+      };
+
+      authSdk.onAuthStateChanged(auth, user => {
+        stopProfile(); clear();
+        $('session').hidden = !user; $('login').hidden = !!user;
+        $('login').querySelector('button').disabled = false;
+        if (!user) {
+          message('Log masuk dengan akaun ujian yang disediakan.');
+          return;
+        }
+        $('identity').textContent = user.email;
+        message('Menyemak akses akaun.');
+        stopProfile = db.onValue(ref('access/' + user.uid), snap => {
+          clear();
+          const p = snap.val();
+          const town = /^[a-z-]+$/.test(p?.district || '');
+          const path = p?.role === 'admin' ? 'records' : p?.role === 'district' && town ? 'records/' + p.district :
+            p?.role === 'agency' && town && ['MAIJ', 'JKM'].includes(p.agency) ? 'records/' + p.district + '/' + p.agency : '';
+          if (!path) {
+            message('Akaun ini belum diberikan akses.');
+            return;
+          }
+          const currentRevision = revision;
+          stopRows = db.onValue(ref(path), snapshot => {
+            if (currentRevision !== revision) return;
+            const raw = snapshot.val() || {};
+            const districts = p.role === 'admin' ? raw : { [p.district]: p.role === 'agency' ? { [p.agency]: raw } : raw };
+            rows = Object.entries(districts).flatMap(([district, groups]) => Object.entries(groups).flatMap(([source, items]) =>
+              Object.entries(items).map(([id, row]) => ({ ...row, district, source, path: 'records/' + district + '/' + source + '/' + id }))));
+            $('data').hidden = false; $('list').hidden = false;
+            message('Data ujian disambungkan. Perubahan diselaraskan secara langsung.');
+            render();
+          }, () => {
+            clear();
+            message('Akses kepada rekod tidak tersedia.');
+          });
+        }, () => {
+          clear();
+          message('Akses akaun tidak dapat disahkan.');
+        });
+      });
+
+      message('Menyemak sesi log masuk.');
+    }
+  </script>
+</body>
+</html>
