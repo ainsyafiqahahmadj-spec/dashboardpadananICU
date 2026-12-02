@@ -106,13 +106,13 @@
   </dialog>
 
   <script>
-    // MASUKKAN KONFIGURASI FIREBASE ANDA DI SINI
+    // GANTIKAN apiKey DAN appId DARI FIREBASE PROJECT SETTINGS ANDA
     window.firebaseConfig = {
-      apiKey: "",
-      authDomain: "",
-      databaseURL: "",
-      projectId: "",
-      appId: ""
+      apiKey: "AIzaSyA6t1YJ_UoYF8dUhLcm3Vcur_n9JjBEwOk",
+      authDomain: "dashboardsemakanicu.firebaseapp.com",
+      databaseURL: "https://dashboardsemakanicu-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "dashboardsemakanicu",
+      appId: "1:1027987441194:web:e50721cfcbbb7f890fe553"
     };
   </script>
 
@@ -157,8 +157,7 @@
             $('review-title').textContent = row.name;
             $('decision').value = row.review?.decision || 'Belum disemak';
             $('note').value = row.review?.note || '';
-            $('feedback').textContent = '';
-            $('review').showModal();
+            $('feedback').textContent = '';$('review').showModal();
           };
           tr.insertCell().append(button);
           return tr;
@@ -174,88 +173,4 @@
 
       $('login').onsubmit = async event => {
         event.preventDefault();
-        const form = event.currentTarget, button = form.querySelector('button');
-        button.disabled = true;
-        try {
-          await authSdk.signInWithEmailAndPassword(auth, form.email.value, form.password.value);
-        } catch {
-          message('Log masuk gagal. Semak e-mel dan kata laluan akaun ujian.');
-        } finally {
-          form.password.value = '';
-          button.disabled = false;
-        }
-      };
-
-      $('logout').onclick = () => authSdk.signOut(auth).catch(() => message('Log keluar gagal. Cuba semula.'));
-      $('filter').onchange = render;
-      $('close').onclick = () => $('review').close();
-
-      $('review-form').onsubmit = async event => {
-        event.preventDefault();
-        if (!active || !auth.currentUser) return;
-        const original = active, button = event.currentTarget.querySelector('[type=submit]');
-        const currentRevision = revision;
-        const review = {
-          decision: $('decision').value,
-          note: $('note').value.trim(),
-          by: auth.currentUser.uid,
-          at: db.serverTimestamp()
-        };
-        button.disabled = true;
-        try {
-          const result = await db.runTransaction(ref(original.path + '/review'), current => (current?.at ?? null) === (original.review?.at ?? null) ? review : undefined);
-          if (currentRevision !== revision) return;
-          if (result.committed) $('review').close();
-          else $('feedback').textContent = 'Rekod sudah dikemas kini oleh pengguna lain. Tutup dan buka semula rekod.';
-        } catch {
-          if (currentRevision === revision) $('feedback').textContent = 'Simpanan gagal. Semak akses akaun atau sambungan.';
-        } finally {
-          button.disabled = false;
-        }
-      };
-
-      authSdk.onAuthStateChanged(auth, user => {
-        stopProfile(); clear();
-        $('session').hidden = !user; $('login').hidden = !!user;
-        $('login').querySelector('button').disabled = false;
-        if (!user) {
-          message('Log masuk dengan akaun ujian yang disediakan.');
-          return;
-        }
-        $('identity').textContent = user.email;
-        message('Menyemak akses akaun.');
-        stopProfile = db.onValue(ref('access/' + user.uid), snap => {
-          clear();
-          const p = snap.val();
-          const town = /^[a-z-]+$/.test(p?.district || '');
-          const path = p?.role === 'admin' ? 'records' : p?.role === 'district' && town ? 'records/' + p.district :
-            p?.role === 'agency' && town && ['MAIJ', 'JKM'].includes(p.agency) ? 'records/' + p.district + '/' + p.agency : '';
-          if (!path) {
-            message('Akaun ini belum diberikan akses.');
-            return;
-          }
-          const currentRevision = revision;
-          stopRows = db.onValue(ref(path), snapshot => {
-            if (currentRevision !== revision) return;
-            const raw = snapshot.val() || {};
-            const districts = p.role === 'admin' ? raw : { [p.district]: p.role === 'agency' ? { [p.agency]: raw } : raw };
-            rows = Object.entries(districts).flatMap(([district, groups]) => Object.entries(groups).flatMap(([source, items]) =>
-              Object.entries(items).map(([id, row]) => ({ ...row, district, source, path: 'records/' + district + '/' + source + '/' + id }))));
-            $('data').hidden = false; $('list').hidden = false;
-            message('Data ujian disambungkan. Perubahan diselaraskan secara langsung.');
-            render();
-          }, () => {
-            clear();
-            message('Akses kepada rekod tidak tersedia.');
-          });
-        }, () => {
-          clear();
-          message('Akses akaun tidak dapat disahkan.');
-        });
-      });
-
-      message('Menyemak sesi log masuk.');
-    }
-  </script>
-</body>
-</html>
+        const form = event.currentTarget, button
