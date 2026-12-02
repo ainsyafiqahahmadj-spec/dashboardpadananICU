@@ -40,16 +40,7 @@
   <main>
     <section>
       <strong>Prototaip · Data rekaan</strong>
-      <p id="status" role="status">Sambungan Firebase belum dikonfigurasi.</p>
-      <form id="login">
-        <label>E-mel<input type="email" name="email" autocomplete="username" required></label>
-        <label>Kata laluan<input type="password" name="password" autocomplete="current-password" required></label>
-        <button disabled>Log masuk</button>
-      </form>
-      <div id="session" class="bar" hidden>
-        <span id="identity"></span>
-        <button id="logout">Log keluar</button>
-      </div>
+      <p id="status" role="status">Menyambung ke pangkalan data...</p>
     </section>
 
     <section id="data" hidden>
@@ -108,48 +99,55 @@
   <script>
     // GANTIKAN apiKey DAN appId DARI FIREBASE PROJECT SETTINGS ANDA
     window.firebaseConfig = {
-      apiKey: "AIzaSyA6t1YJ_UoYF8dUhLcm3Vcur_n9JjBEwOk",
+      apiKey: "MASUKKAN_API_KEY_ANDA",
       authDomain: "dashboardsemakanicu.firebaseapp.com",
       databaseURL: "https://dashboardsemakanicu-default-rtdb.asia-southeast1.firebasedatabase.app",
       projectId: "dashboardsemakanicu",
-      appId: "1:1027987441194:web:e50721cfcbbb7f890fe553"
+      appId: "MASUKKAN_APP_ID_ANDA"
     };
   </script>
 
   <script type="module">
     const $ = id => document.getElementById(id);
     const cfg = window.firebaseConfig;
-    if (cfg?.apiKey && cfg.databaseURL && cfg.projectId) {
-      start().catch(() => message('Sambungan Firebase gagal. Semak konfigurasi dan sambungan internet.'));
-    }
 
     function message(text) { $('status').textContent = text; }
 
+    if (cfg?.apiKey && cfg.apiKey !== "MASUKKAN_API_KEY_ANDA" && cfg.databaseURL && cfg.projectId) {
+      start().catch(() => message('Sambungan Firebase gagal. Semak konfigurasi dan sambungan internet.'));
+    } else {
+      message('Sambungan Firebase belum dikonfigurasi. Sila masukkan apiKey dan appId.');
+    }
+
     async function start() {
       const base = 'https://www.gstatic.com/firebasejs/12.0.0/';
-      const [{ initializeApp }, authSdk, db] = await Promise.all([
+      const [{ initializeApp }, db] = await Promise.all([
         import(base + 'firebase-app.js'),
-        import(base + 'firebase-auth.js'),
         import(base + 'firebase-database.js')
       ]);
-      const app = initializeApp(cfg), auth = authSdk.getAuth(app), database = db.getDatabase(app);
-      await authSdk.setPersistence(auth, authSdk.browserSessionPersistence);
+
+      const app = initializeApp(cfg);
+      const database = db.getDatabase(app);
       const ref = path => db.ref(database, path);
       const sources = ['ICU', 'MAIJ', 'JKM'];
-      let stopProfile = () => {}, stopRows = () => {}, rows = [], active = null, revision = 0;
+      let rows = [], active = null;
 
       function render() {
         const filter = $('filter').value;
         const visible = rows.filter(row => !filter || filter === row.source);
+
         $('cards').replaceChildren(...['Jumlah', ...sources].map(label => {
           const box = document.createElement('div'), value = document.createElement('strong');
           value.textContent = (label === 'Jumlah' ? rows.length : rows.filter(row => row.source === label).length).toLocaleString('ms-MY');
           box.append(label, value);
           return box;
         }));
+
         $('rows').replaceChildren(...visible.map(row => {
           const tr = document.createElement('tr');
-          for (const cell of [row.name, row.district, row.program, row.match]) tr.insertCell().textContent = cell;
+          for (const cell of [row.name, row.district, row.program, row.match]) {
+            tr.insertCell().textContent = cell;
+          }
           const button = document.createElement('button');
           button.textContent = row.review?.decision || 'Belum disemak';
           button.onclick = () => {
@@ -157,20 +155,65 @@
             $('review-title').textContent = row.name;
             $('decision').value = row.review?.decision || 'Belum disemak';
             $('note').value = row.review?.note || '';
-            $('feedback').textContent = '';$('review').showModal();
+            $('feedback').textContent = '';
+            $('review').showModal();
           };
           tr.insertCell().append(button);
           return tr;
         }));
       }
 
-      function clear() {
-        revision++;
-        stopRows(); stopRows = () => {};
-        rows = []; active = null; $('review').close();
-        $('data').hidden = true; $('list').hidden = true; render();
-      }
+      $('filter').onchange = render;
+      $('close').onclick = () => $('review').close();
 
-      $('login').onsubmit = async event => {
+      $('review-form').onsubmit = async event => {
         event.preventDefault();
-        const form = event.currentTarget, button
+        if (!active) return;
+        const original = active;
+        const button = event.currentTarget.querySelector('[type=submit]');
+        const review = {
+          decision: $('decision').value,
+          note: $('note').value.trim(),
+          by: 'tetamu-bpkr',
+          at: db.serverTimestamp()
+        };
+        button.disabled = true;
+        try {
+          const result = await db.runTransaction(
+            ref(original.path + '/review'),
+            current => (current?.at ?? null) === (original.review?.at ?? null) ? review : undefined
+          );
+          if (result.committed) $('review').close();
+          else $('feedback').textContent = 'Rekod sudah dikemas kini oleh pengguna lain. Tutup dan buka semula rekod.';
+        } catch {
+          $('feedback').textContent = 'Simpanan gagal. Semak tetapan Rules pada Firebase.';
+        } finally {
+          button.disabled = false;
+        }
+      };
+
+      db.onValue(ref('records'), snapshot => {
+        const districts = snapshot.val() || {};
+        rows = Object.entries(districts).flatMap(([district, groups]) =>
+          Object.entries(groups || {}).flatMap(([source, items]) =>
+            Object.entries(items || {}).map(([id, row]) => ({
+              ...row,
+              district,
+              source,
+              path: 'records/' + district + '/' + source + '/' + id
+            }))
+          )
+        );
+        $('data').hidden = false;
+        $('list').hidden = false;
+        message('Data ujian disambungkan. Perubahan diselaraskan secara langsung.');
+        render();
+      }, () => {
+        $('data').hidden = true;
+        $('list').hidden = true;
+        message('Akses kepada rekod tidak tersedia. Semak tetapan Rules pada Firebase.');
+      });
+    }
+  </script>
+</body>
+</html>
